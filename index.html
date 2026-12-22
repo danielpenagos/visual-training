@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="es" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>¿Cuál está al revés?</title>
+<!-- Icono integrado: evita que el navegador pida /favicon.ico -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f5f8b'/%3E%3Cpath d='M20 7v18M20 8h-5a4 4 0 0 0 0 9h5M15 17l-4 8' stroke='white' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --fondo: #f7f1e3;
+    --ficha: #fffdf7;
+    --texto: #22303c;
+    --borde: #cdbf9f;
+    --azul: #1f5f8b;
+    --aviso: #b3470b;
+    --aviso-fondo: #ffe6d1;
+    --cols: 6;
+    --filas: 5;
+    --sep: 10px;
+    --margen: 16px;
+    --alto: 100vh;
+    /* Espacio vertical que ocupan la instrucción, el botón y los márgenes */
+    --resto: 176px;
+    --lado: max(56px, min(
+      132px,
+      calc((100vw - 2 * var(--margen) - (var(--cols) - 1) * var(--sep)) / var(--cols)),
+      calc((var(--alto) - var(--resto) - (var(--filas) - 1) * var(--sep)) / var(--filas))));
+  }
+  @supports (height: 100dvh) { :root { --alto: 100dvh; } }
+
+  /* Siempre son 30 fichas; solo cambia cómo se reparten. */
+  @media (orientation: portrait) { :root { --cols: 5; --filas: 6; } }
+  @media (max-width: 480px) { :root { --sep: 6px; --margen: 8px; } }
+  @media (orientation: landscape) and (max-height: 520px) {
+    :root { --cols: 10; --filas: 3; --sep: 6px; --margen: 8px; --resto: 128px; }
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    min-height: var(--alto);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: var(--fondo);
+    color: var(--texto);
+    font-family: Verdana, Roboto, "Noto Sans", "DejaVu Sans", Arial, sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  button:focus-visible, .panel:focus-visible { outline: 4px solid var(--azul); outline-offset: 2px; }
+
+  #instruccion {
+    margin: 0;
+    padding: 16px var(--margen) 8px;
+    font-size: clamp(16px, 2.6vmin, 24px);
+    line-height: 1.4;
+    text-align: center;
+  }
+
+  #tablero {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(var(--cols), var(--lado));
+    grid-auto-rows: var(--lado);
+    gap: var(--sep);
+    place-content: center;
+    padding: 4px var(--margen);
+  }
+
+  .ficha {
+    position: relative;
+    padding: 0;
+    border: 2px solid var(--borde);
+    border-radius: 16px;
+    background: var(--ficha);
+    font-size: calc(var(--lado) * 0.58);
+    line-height: 1;
+  }
+  .ficha span { display: block; transition: transform 0.25s ease; }
+  .ficha.volteada span { transform: scaleX(-1); }
+  .ficha.error { border: 4px dashed var(--aviso); background: var(--aviso-fondo); }
+
+  .pie {
+    position: sticky;
+    bottom: 0;
+    width: 100%;
+    padding: 10px var(--margen) calc(12px + env(safe-area-inset-bottom));
+    background: var(--fondo);
+    text-align: center;
+  }
+  .principal {
+    width: 100%;
+    max-width: 520px;
+    min-height: 64px;
+    border: 0;
+    border-radius: 18px;
+    background: var(--azul);
+    color: #fff;
+    font-size: 24px;
+    font-weight: bold;
+  }
+  .secundario {
+    width: 100%;
+    min-height: 60px;
+    border: 3px solid var(--azul);
+    border-radius: 18px;
+    background: transparent;
+    color: var(--azul);
+    font-size: 20px;
+    font-weight: bold;
+  }
+
+  #resultado {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    overflow: auto;
+    padding: 16px;
+    background: rgba(34, 48, 60, 0.6);
+  }
+  .panel {
+    width: 100%;
+    max-width: 460px;
+    margin: auto;
+    padding: 24px;
+    border-radius: 24px;
+    background: var(--ficha);
+    text-align: center;
+    display: grid;
+    gap: 14px;
+  }
+  .panel h1, .panel p { margin: 0; }
+  .panel h1 { font-size: 28px; }
+  .panel p { font-size: 20px; line-height: 1.4; }
+  #estrellas { font-size: 56px; line-height: 1; letter-spacing: 6px; color: #d9d2c0; }
+  #estrellas .ganada { color: #e09600; }
+
+  @media (orientation: landscape) and (max-height: 520px) {
+    #instruccion { padding: 8px var(--margen) 2px; font-size: 16px; }
+    .pie { padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); }
+    .principal { min-height: 56px; }
+    .panel { padding: 14px; gap: 8px; }
+    #estrellas { font-size: 40px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .ficha span { transition: none; } }
+</style>
+</head>
+<body>
+  <p id="instruccion" aria-live="polite"></p>
+  <main id="tablero"></main>
+  <div class="pie"><button id="terminar" class="principal" type="button">Terminar</button></div>
+
+  <div id="resultado" hidden>
+    <div class="panel" role="dialog" aria-modal="true" aria-labelledby="titulo" tabindex="-1">
+      <div id="estrellas" role="img"></div>
+      <h1 id="titulo"></h1>
+      <p id="detalle"></p>
+      <button id="corregir" class="secundario" type="button">Ver y corregir</button>
+      <button id="otra" class="principal" type="button">Jugar otra vez</button>
+    </div>
+  </div>
+
+<script>
+'use strict';
+
+// ---------- Configuración ----------
+const TOTAL = 30;        // 5 x 6 fichas
+const VOLTEADAS = 10;    // cerca del 35 %
+const SIMETRICAS = 6;    // fichas que se ven igual en espejo
+
+// Se distinguen con claridad de su imagen en espejo.
+const VOLTEABLES = [...'BCDEFGJKLNÑPQRSZ' + 'acefghjkrsz' + '2345679'];
+// Iguales o casi iguales en espejo: nunca empiezan al revés ni cuentan en la nota.
+const NO_VOLTEABLES = [...'AHIMOTUVWXY' + 'ilmnñotuvwxy' + '18'];
+// b, d, p y q no se usan: en espejo son otra letra válida (o casi), y sin un
+// modelo al lado no se puede saber si están al revés.
+
+// ---------- Lógica ----------
+let fichas = [];         // { caracter, volteable, volteadaAlInicio, volteadaAhora }
+let fase = 'jugar';      // 'jugar' | 'corregir' | 'fin'
+
+function mezclar(lista) {
+  const copia = [...lista];
+  for (let i = copia.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+  }
+  return copia;
+}
+
+function crearTablero() {
+  const conCambio = mezclar(VOLTEABLES).slice(0, TOTAL - SIMETRICAS)
+    .map((caracter, i) => ({
+      caracter, volteable: true,
+      volteadaAlInicio: i < VOLTEADAS, volteadaAhora: i < VOLTEADAS
+    }));
+  const sinCambio = mezclar(NO_VOLTEABLES).slice(0, SIMETRICAS)
+    .map(caracter => ({
+      caracter, volteable: false, volteadaAlInicio: false, volteadaAhora: false
+    }));
+  return mezclar([...conCambio, ...sinCambio]);
+}
+
+const estaMal = f => f.volteable && f.volteadaAhora;
+
+function evaluar(lista) {
+  const iniciales = lista.filter(f => f.volteadaAlInicio).length;
+  const corregidos = lista.filter(f => f.volteadaAlInicio && !f.volteadaAhora).length;
+  const danados = lista.filter(f => !f.volteadaAlInicio && estaMal(f)).length;
+  const puntaje = Math.max(0, corregidos - danados) / iniciales;
+  // Las 3 estrellas son solo para el tablero perfecto.
+  const estrellas = puntaje === 1 ? 3 : puntaje >= 0.6 ? 2 : puntaje > 0 ? 1 : 0;
+  return { iniciales, corregidos, danados, puntaje, estrellas };
+}
+
+// ---------- Pantalla ----------
+const $ = id => document.getElementById(id);
+
+function pintar(ficha, i) {
+  const boton = $('tablero').children[i];
+  const error = fase === 'corregir' && estaMal(ficha);
+  boton.classList.toggle('volteada', ficha.volteadaAhora);
+  boton.classList.toggle('error', error);
+  // La etiqueta no revela la orientación mientras se juega.
+  boton.setAttribute('aria-label',
+    `Ficha ${i + 1}: ${ficha.caracter}${error ? ', por corregir' : ''}`);
+}
+
+function nuevaPartida() {
+  fase = 'jugar';
+  fichas = crearTablero();
+  $('tablero').replaceChildren(...fichas.map((ficha, i) => {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    boton.className = 'ficha';
+    const letra = document.createElement('span');
+    letra.textContent = ficha.caracter;
+    boton.append(letra);
+    boton.addEventListener('click', () => tocar(i));
+    return boton;
+  }));
+  fichas.forEach(pintar);
+  $('instruccion').textContent = 'Toca las que están al revés.';
+  $('terminar').textContent = 'Terminar';
+  mostrarResultado(false);
+  scrollTo(0, 0);
+}
+
+function tocar(i) {
+  const ficha = fichas[i];
+  if (fase === 'fin' || (fase === 'corregir' && !estaMal(ficha))) return;
+  ficha.volteadaAhora = !ficha.volteadaAhora;
+  pintar(ficha, i);
+  if (fase === 'corregir') avisarPendientes();
+}
+
+function mostrarResultado(visible) {
+  $('resultado').hidden = !visible;
+  $('tablero').inert = visible;
+  $('terminar').inert = visible;
+  if (visible) document.querySelector('.panel').focus();
+}
+
+function terminar() {
+  if (fase !== 'jugar') return nuevaPartida();
+  const r = evaluar(fichas);
+  fase = 'fin';
+
+  $('estrellas').replaceChildren(...[1, 2, 3].map(n => {
+    const s = document.createElement('span');
+    s.textContent = '★';
+    if (n <= r.estrellas) s.className = 'ganada';
+    return s;
+  }));
+  $('estrellas').setAttribute('aria-label', `${r.estrellas} de 3 estrellas`);
+  $('titulo').textContent = ['¡Sigue practicando!', '¡Buen comienzo!', '¡Muy bien!', '¡Perfecto!'][r.estrellas];
+  let detalle = `Corregiste ${r.corregidos} de ${r.iniciales}.`;
+  if (r.danados === 1) detalle += ' Una estaba bien y quedó al revés.';
+  if (r.danados > 1) detalle += ` ${r.danados} estaban bien y quedaron al revés.`;
+  $('detalle').textContent = detalle;
+  $('corregir').hidden = !fichas.some(estaMal);
+  mostrarResultado(true);
+}
+
+function corregir() {
+  fase = 'corregir';
+  fichas.forEach(pintar);
+  $('terminar').textContent = 'Jugar otra vez';
+  mostrarResultado(false);
+  avisarPendientes();
+}
+
+function avisarPendientes() {
+  const n = fichas.filter(estaMal).length;
+  if (n === 0) fase = 'fin';
+  $('instruccion').textContent =
+    n === 0 ? '¡Listo! Ya todas están bien.' :
+    n === 1 ? 'Falta 1. Toca la ficha marcada.' :
+    `Faltan ${n}. Toca las fichas marcadas.`;
+}
+
+$('terminar').addEventListener('click', terminar);
+$('corregir').addEventListener('click', corregir);
+$('otra').addEventListener('click', nuevaPartida);
+nuevaPartida();
+</script>
+</body>
+</html>

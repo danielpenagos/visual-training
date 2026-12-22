@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<title>Pruebas</title>
+<style>iframe { border: 1px solid #999; } pre { font-size: 14px; }</style>
+<pre id="salida">EN CURSO</pre>
+<iframe id="app" width="1024" height="768"></iframe>
+<script>
+// Abre ../index.html en un iframe y lo maneja con clics reales. Desde archivo, Chrome necesita --allow-file-access-from-files (ver readme.md).
+const lineas = [];
+let fallos = 0;
+function prueba(nombre, ok, extra = '') {
+  if (!ok) fallos++;
+  lineas.push(`${ok ? 'OK   ' : 'FALLA'} ${nombre} ${extra}`);
+}
+const marco = document.getElementById('app');
+const errores = [];
+
+marco.onload = async () => {
+  marco.onload = null;
+  try { await correr(); } catch (e) { prueba('sin excepciones', false, e.stack); }
+  prueba('sin errores de JavaScript', errores.length === 0, errores.join(' | '));
+  document.getElementById('salida').textContent =
+    lineas.join('\n') + `\n\nRESULTADO: ${fallos ? fallos + ' FALLAS' : 'TODO OK'}`;
+};
+marco.src = '../index.html';
+
+async function correr() {
+  const w = marco.contentWindow, d = marco.contentDocument;
+  w.addEventListener('error', e => errores.push(e.message));
+  const $ = id => d.getElementById(id);
+  const ev = s => w.eval(s);
+  const botones = () => [...$('tablero').children];
+  const nueva = () => ev('nuevaPartida()');
+  const simetricos = new Set('AHIMOTUVWXY8');
+  const estrellas = () => d.querySelectorAll('#estrellas .ganada').length;
+
+  // Generación
+  let sinVolteada = 0, simVolteada = 0, repetidas = 0, prohibidas = 0, tamano = 0;
+  const tableros = new Set();
+  for (let i = 0; i < 2000; i++) {
+    const t = ev('crearTablero()');
+    if (!t.some(f => f.volteadaAlInicio)) sinVolteada++;
+    if (t.some(f => simetricos.has(f.caracter) && (f.volteable || f.volteadaAlInicio))) simVolteada++;
+    if (new Set(t.map(f => f.caracter)).size !== 30) repetidas++;
+    if (t.some(f => 'bdpq'.includes(f.caracter))) prohibidas++;
+    if (t.length !== 30) tamano++;
+    tableros.add(t.map(f => f.caracter + +f.volteadaAlInicio).join(''));
+  }
+  prueba('2000 tableros con 30 fichas distintas', !tamano && !repetidas);
+  prueba('siempre hay volteadas', !sinVolteada);
+  prueba('ningún simétrico volteado', !simVolteada);
+  prueba('sin b, d, p, q', !prohibidas);
+  prueba('todos los tableros son distintos', tableros.size === 2000);
+
+  // Toques
+  nueva();
+  let b = botones()[0];
+  const antes = b.classList.contains('volteada');
+  const etiquetas = botones().map(x => x.getAttribute('aria-label')).join();
+  b.click(); const medio = b.classList.contains('volteada');
+  b.click(); const despues = b.classList.contains('volteada');
+  prueba('un toque voltea y otro devuelve', antes !== medio && antes === despues);
+  prueba('la etiqueta no revela la orientación',
+    !/rev|volte|corregir/i.test(etiquetas) && botones().every(x => !x.title && !x.hasAttribute('aria-pressed')));
+
+  // No tocar nada
+  nueva(); $('terminar').click();
+  prueba('no tocar nada: puntaje 0', ev('evaluar(fichas).puntaje') === 0 && estrellas() === 0);
+  prueba('se ve el resultado', !$('resultado').hidden);
+
+  // Corregir todo
+  nueva();
+  prueba('nueva partida oculta el resultado', $('resultado').hidden);
+  const tocarSi = f => ev('fichas').map((x, i) => f(x) ? i : -1).filter(i => i >= 0).forEach(i => botones()[i].click());
+  tocarSi(f => f.volteadaAlInicio); $('terminar').click();
+  prueba('corregir todo: máximo', ev('evaluar(fichas).puntaje') === 1 && estrellas() === 3);
+  prueba('sin errores no se ofrece corregir', $('corregir').hidden);
+
+  // Tocar un simétrico no penaliza
+  nueva(); tocarSi(f => f.volteadaAlInicio || !f.volteable); $('terminar').click();
+  prueba('tocar simétricos no penaliza', ev('evaluar(fichas).puntaje') === 1);
+
+  // Tocar todo
+  nueva(); tocarSi(() => true); $('terminar').click();
+  prueba('tocar todo: puntaje 0', ev('evaluar(fichas).puntaje') === 0);
+
+  // Un daño
+  nueva(); tocarSi(f => f.volteadaAlInicio);
+  botones()[ev('fichas.findIndex(f => f.volteable && !f.volteadaAlInicio)')].click();
+  $('terminar').click();
+  prueba('un daño: 0.9 y 2 estrellas', ev('evaluar(fichas).puntaje') === 0.9 && estrellas() === 2, $('detalle').textContent);
+
+  // Corrección
+  nueva(); $('terminar').click(); $('corregir').click();
+  prueba('la revisión marca 10 fichas', d.querySelectorAll('.error').length === 10);
+  const sana = botones().find(x => !x.classList.contains('error'));
+  const clase = sana.className; sana.click();
+  prueba('en revisión las sanas no cambian', sana.className === clase);
+  [...d.querySelectorAll('.error')].forEach(x => x.click());
+  prueba('se pueden corregir todas', d.querySelectorAll('.error').length === 0, $('instruccion').textContent);
+  $('terminar').click();
+  prueba('se puede jugar otra vez', ev('fase') === 'jugar' && $('terminar').textContent === 'Terminar');
+
+  // Tamaños de pantalla
+  for (const [an, al] of [[320, 568], [360, 640], [390, 844], [640, 360], [844, 390], [768, 1024], [1024, 768], [1280, 800]]) {
+    marco.width = an; marco.height = al;
+    await new Promise(r => setTimeout(r, 60));
+    const r = botones()[0].getBoundingClientRect(), t = $('terminar').getBoundingClientRect();
+    const ancho = d.documentElement.scrollWidth, alto = d.documentElement.scrollHeight;
+    prueba(`pantalla ${an}x${al}`,
+      r.width >= 56 && r.height >= 56 && ancho <= w.innerWidth && t.bottom <= w.innerHeight && t.top >= 0 && alto <= w.innerHeight,
+      `ficha ${r.width.toFixed(0)}px, contenido ${ancho}x${alto}`);
+  }
+
+  // Cuánto cambia cada carácter en espejo (0 = idéntico, 1 = sin nada en común)
+  const medir = c => {
+    const n = 200, cv = document.createElement('canvas'); cv.width = cv.height = n;
+    const x = cv.getContext('2d', { willReadFrequently: true });
+    x.font = '120px ' + w.getComputedStyle(d.body).fontFamily;
+    const m = x.measureText(c);
+    x.fillText(c, (n - (m.actualBoundingBoxRight - m.actualBoundingBoxLeft)) / 2, 140);
+    const p = x.getImageData(0, 0, n, n).data;
+    const on = (i, j) => i >= 0 && i < n && p[(j * n + i) * 4 + 3] > 127;
+    let mejor = 1;
+    for (let s = -8; s <= 8; s++) {
+      let y = 0, o = 0;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const a = on(i, j), e = on(n - 1 - i + s, j);
+        if (a && e) y++; if (a || e) o++;
+      }
+      mejor = Math.min(mejor, 1 - y / o);
+    }
+    return mejor;
+  };
+  const med = ev('VOLTEABLES').map(c => [c, medir(c)]).sort((a, b) => a[1] - b[1]);
+  prueba('los volteables cambian al menos 25 % en espejo', med[0][1] >= 0.25,
+    med.slice(0, 8).map(([c, v]) => c + ':' + v.toFixed(2)).join(' '));
+}
+</script>
+</html>
